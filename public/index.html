@@ -157,12 +157,6 @@ button{
   <div id="result"></div>
 
   <!-- เสียง -->
-  <audio id="beepIn">
-    <source src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg">
-  </audio>
-  <audio id="beepOut">
-    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg">
-  </audio>
   <audio id="siren">
     <source src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg">
   </audio>
@@ -172,6 +166,7 @@ button{
 let mode = "";
 let zone = "";
 let scanning = true;
+let scanAudio = null;
 
 // เลือกเข้าออก
 function setMode(m){
@@ -191,6 +186,33 @@ function setZone(e,z){
 }
 
 // สแกน
+function prepareScanSound(){
+  const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if(!AudioContext) return;
+  try{
+    if(!scanAudio) scanAudio = new AudioContext();
+    if(scanAudio.state !== "running") scanAudio.resume().catch(()=>{});
+  }catch(_){}
+}
+
+function playScanSound(){
+  if(scanAudio?.state !== "running") return;
+  try{
+    const start = scanAudio.currentTime;
+    const end = start + 0.18;
+    const tone = scanAudio.createOscillator();
+    const volume = scanAudio.createGain();
+    tone.frequency.value = 1175;
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(0.18, start + 0.01);
+    volume.gain.exponentialRampToValueAtTime(0.001, end);
+    tone.connect(volume);
+    volume.connect(scanAudio.destination);
+    tone.start(start);
+    tone.stop(end);
+  }catch(_){}
+}
+
 async function saveScan(id, mode, zone){
   const response = await fetch("/api/check", {
     method: "POST",
@@ -209,6 +231,7 @@ function onScanSuccess(text){
 
   if(!scanning || !mode || !zone) return;
   scanning = false;
+  playScanSound();
 
   const scanMode = mode;
   const scanZone = zone;
@@ -221,11 +244,6 @@ function onScanSuccess(text){
       document.getElementById("siren").play().catch(()=>{});
       result.style.color = "red";
     }else{
-      if(scanMode === "เข้า"){
-        document.getElementById("beepIn").play().catch(()=>{});
-      }else{
-        document.getElementById("beepOut").play().catch(()=>{});
-      }
       result.style.color = "green";
     }
 
@@ -322,6 +340,7 @@ async function toggleCamera(){
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
       throw new Error("เบราว์เซอร์ไม่รองรับกล้อง หรือไม่ได้เปิดผ่าน HTTPS");
     }
+    prepareScanSound();
     const scanner = getScanner();
     await clearScanner();
     idleGuide.hidden = true;
@@ -352,6 +371,7 @@ async function toggleCamera(){
 
 function chooseFile(){
   if(scannerBusy || !readyToScan()) return;
+  prepareScanSound();
   qrFile.value = "";
   qrFile.click();
 }

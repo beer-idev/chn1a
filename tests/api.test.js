@@ -118,3 +118,45 @@ test('Frontend opens and stops the camera using a supported facingMode', async (
   assert.equal(stopCount, 1);
   assert.equal(getElementById('idleGuide').hidden, false);
 });
+
+test('Frontend plays one scan tone before waiting for the save response', async () => {
+  const events = [];
+  const fileInput = {click: () => events.push('choose file')};
+  const context = vm.createContext({
+    document: {
+      getElementById: id => id === 'qrFile' ? fileInput : {},
+      querySelectorAll: () => []
+    },
+    Html5QrcodeSupportedFormats: {QR_CODE: 0},
+    Html5Qrcode: class {
+      clear() {}
+      async scanFile() { return scan.id; }
+    },
+    AudioContext: class {
+      state = 'suspended';
+      currentTime = 1;
+      async resume() {
+        this.state = 'running';
+        events.push('resume audio');
+      }
+      createOscillator() {
+        return {frequency: {}, connect() {}, start: () => events.push('scan tone'), stop() {}};
+      }
+      createGain() {
+        return {gain: {setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}};
+      }
+    },
+    fetch: () => {
+      events.push('save');
+      return new Promise(() => {});
+    }
+  });
+  vm.runInContext(frontendScript, context);
+  context.setMode(scan.mode);
+  context.setZone({target: {classList: {add() {}}}}, scan.zone);
+
+  context.chooseFile();
+  await context.scanSelectedFile({target: {files: [{}]}});
+  context.onScanSuccess(scan.id);
+  assert.deepEqual(events, ['resume audio', 'choose file', 'scan tone', 'save']);
+});

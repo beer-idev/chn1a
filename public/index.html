@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR Check In / Out</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial;
+  background:#f2f2f2;
+  display:flex;
+  justify-content:center
+}
+.container{
+  width:100%;
+  max-width:420px;
+  background:#fff;
+  min-height:100vh;
+  padding:16px;
+  box-sizing:border-box;
+  text-align:center
+}
+h2{margin:10px 0}
+
+.buttons{
+  display:flex;
+  gap:10px;
+  margin:12px 0
+}
+button{
+  flex:1;
+  font-size:20px;
+  padding:14px;
+  border:none;
+  border-radius:10px;
+  color:#fff;
+  cursor:pointer
+}
+.in{background:#2ecc71}
+.out{background:#e74c3c}
+
+/* Zone */
+.zone-buttons{
+  display:flex;
+  gap:10px;
+  margin-bottom:10px;
+}
+.zone-buttons button{
+  flex:1;
+  background:#3498db;
+  font-size:16px;
+  padding:12px;
+}
+.zone-buttons button.active{
+  background:#2c3e50;
+}
+
+#modeText,#zoneText{
+  font-size:18px;
+  font-weight:bold;
+  margin:6px 0
+}
+
+.scan-buttons{
+  display:flex;
+  gap:10px;
+  margin:12px 0;
+}
+.scan-buttons button{
+  min-width:0;
+  background:#3498db;
+  font-size:16px;
+  padding:12px 6px;
+}
+.scan-buttons button:disabled{opacity:.65;cursor:wait}
+#scanFrame{
+  position:relative;
+  width:100%;
+  min-height:280px;
+  background:#000;
+  border-radius:10px;
+  overflow:hidden;
+  display:grid;
+  align-items:center;
+}
+#reader{width:100%;min-width:0}
+[hidden]{display:none !important}
+#reader video,#reader canvas,#reader img{max-width:100%;display:block;margin:auto}
+#idleGuide{
+  position:absolute;
+  width:62%;
+  aspect-ratio:1;
+  max-width:210px;
+  left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  pointer-events:none;
+  background:
+    linear-gradient(#fff,#fff) left top/28px 2px,
+    linear-gradient(#fff,#fff) left top/2px 28px,
+    linear-gradient(#fff,#fff) right top/28px 2px,
+    linear-gradient(#fff,#fff) right top/2px 28px,
+    linear-gradient(#fff,#fff) left bottom/28px 2px,
+    linear-gradient(#fff,#fff) left bottom/2px 28px,
+    linear-gradient(#fff,#fff) right bottom/28px 2px,
+    linear-gradient(#fff,#fff) right bottom/2px 28px;
+  background-repeat:no-repeat;
+  opacity:.7;
+}
+#idleGuide::after{
+  content:"";
+  position:absolute;
+  left:0;right:0;top:50%;
+  height:1px;background:#e74c3c;
+}
+#cameraNotice{font-size:14px;color:#b42318;margin:8px 0;overflow-wrap:anywhere}
+#result{
+  font-size:18px;
+  margin-top:12px;
+  font-weight:bold
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+  <h2>ระบบบันทึกการเข้า-ออก<br>พื้นที่ควบคุม CHN1A Project</h2>
+
+  <!-- เข้า / ออก -->
+  <div class="buttons">
+    <button class="in" onclick="setMode('เข้า')">🟢 เข้า</button>
+    <button class="out" onclick="setMode('ออก')">🔴 ออก</button>
+  </div>
+
+  <!-- Zone -->
+  <div class="zone-buttons">
+    <button onclick="setZone(event,'FSA')">FSA</button>
+    <button onclick="setZone(event,'DCH')">DCH</button>
+    <button onclick="setZone(event,'HUB')">HUB</button>
+  </div>
+
+  <div id="modeText">กรุณาเลือกโหมด</div>
+  <div id="zoneText">กรุณาเลือกโซน</div>
+
+  <div class="scan-buttons">
+    <button id="cameraButton" type="button" onclick="toggleCamera()">📷 เปิดกล้องสแกน</button>
+    <button id="fileButton" type="button" onclick="chooseFile()">📁 เลือกไฟล์ QR</button>
+  </div>
+  <input id="qrFile" type="file" accept="image/*" hidden onchange="scanSelectedFile(event)">
+  <div id="scanFrame">
+    <div id="reader"></div>
+    <div id="idleGuide" aria-hidden="true"></div>
+  </div>
+  <div id="cameraNotice" hidden></div>
+  <div id="result"></div>
+
+  <!-- เสียง -->
+  <audio id="beepIn">
+    <source src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg">
+  </audio>
+  <audio id="beepOut">
+    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg">
+  </audio>
+  <audio id="siren">
+    <source src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg">
+  </audio>
+</div>
+
+<script>
+let mode = "";
+let zone = "";
+let scanning = true;
+
+// เลือกเข้าออก
+function setMode(m){
+  mode = m;
+  document.getElementById("modeText").innerText = "โหมด: " + m;
+}
+
+// เลือกโซน
+function setZone(e,z){
+  zone = z;
+  document.getElementById("zoneText").innerText = "Zone: " + z;
+
+  document.querySelectorAll(".zone-buttons button").forEach(btn=>{
+    btn.classList.remove("active");
+  });
+  e.target.classList.add("active");
+}
+
+// สแกน
+let operatorPassword = "";
+
+async function saveScan(id, mode, zone){
+  async function send(){
+    const response = await fetch("/api/check", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", "Authorization": "Bearer " + operatorPassword},
+      body: JSON.stringify({id, mode, zone}),
+      cache: "no-store"
+    });
+    const data = await response.json().catch(()=>null);
+    return {response, data};
+  }
+  let {response, data} = await send();
+  if(response.status === 401){
+    operatorPassword = "";
+    const password = prompt("กรุณากรอกรหัสผ่านเจ้าหน้าที่เพื่อบันทึกข้อมูล");
+    if(!password) { const error = new Error("ยกเลิกการบันทึกข้อมูล กรุณาเปิดกล้องใหม่หรือเลือกไฟล์อีกครั้ง"); error.auth = true; throw error; }
+    if(!/^[!-~]+$/.test(password)) { const error = new Error("รหัสผ่านต้องเป็นอักขระ ASCII ที่ไม่มีช่องว่าง"); error.auth = true; throw error; }
+    operatorPassword = password;
+    ({response, data} = await send());
+    if(response.status === 401) { operatorPassword = ""; const error = new Error("รหัสผ่านเจ้าหน้าที่ไม่ถูกต้อง"); error.auth = true; throw error; }
+  }
+  if(!response.ok || !data || !data.ok || typeof data.message !== "string"){
+    throw new Error(data?.message || "เชื่อมต่อระบบบันทึกข้อมูลไม่สำเร็จ");
+  }
+  return data.message;
+}
+
+function onScanSuccess(text){
+
+  if(!scanning || !mode || !zone) return;
+  scanning = false;
+
+  const scanMode = mode;
+  const scanZone = zone;
+
+  saveScan(String(text), scanMode, scanZone).then(msg=>{
+    const result = document.getElementById("result");
+    result.innerText = msg;
+
+    if(msg.includes("ไม่พบ")){
+      document.getElementById("siren").play().catch(()=>{});
+      result.style.color = "red";
+    }else{
+      if(scanMode === "เข้า"){
+        document.getElementById("beepIn").play().catch(()=>{});
+      }else{
+        document.getElementById("beepOut").play().catch(()=>{});
+      }
+      result.style.color = "green";
+    }
+
+    setTimeout(()=>{
+      scanning = true;
+      result.innerText = "";
+    },1500);
+
+  }).catch(async error=>{
+    if(error.auth && cameraRunning){
+      try { await clearScanner(); } catch(_) {}
+    }
+    const result = document.getElementById("result");
+    result.innerText = "❌ บันทึกข้อมูลไม่สำเร็จ: " + (error.message || String(error));
+    result.style.color = "red";
+    setTimeout(()=>{ scanning = true; },1500);
+  });
+}
+
+// QR Scanner: กล้องและไฟล์ใช้กรอบเดียวกัน
+let qrScanner = null;
+let cameraRunning = false;
+let scannerBusy = false;
+
+const cameraButton = document.getElementById("cameraButton");
+const fileButton = document.getElementById("fileButton");
+const qrFile = document.getElementById("qrFile");
+const idleGuide = document.getElementById("idleGuide");
+const notice = document.getElementById("cameraNotice");
+
+function readyToScan(){
+  if(!mode){
+    alert("กรุณาเลือก เข้า หรือ ออก");
+    return false;
+  }
+  if(!zone){
+    alert("กรุณาเลือก Zone");
+    return false;
+  }
+  return true;
+}
+
+function setBusy(value){
+  scannerBusy = value;
+  cameraButton.disabled = value;
+  fileButton.disabled = value;
+}
+
+function showNotice(message){
+  notice.innerText = message;
+  notice.hidden = !message;
+}
+
+function getScanner(){
+  if(typeof Html5Qrcode === "undefined"){
+    throw new Error("โหลดไลบรารีสแกน QR ไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ");
+  }
+  if(!qrScanner) qrScanner = new Html5Qrcode("reader", {
+    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE]
+  });
+  return qrScanner;
+}
+
+async function clearScanner(){
+  if(cameraRunning){
+    await qrScanner.stop();
+    cameraRunning = false;
+    cameraButton.innerText = "📷 เปิดกล้องสแกน";
+  }
+  if(qrScanner) qrScanner.clear();
+  idleGuide.hidden = false;
+}
+
+function cameraError(error){
+  const message = error && error.message ? error.message : String(error);
+  const policy = document.permissionsPolicy || document.featurePolicy;
+  if(policy && typeof policy.allowsFeature === "function" &&
+     !policy.allowsFeature("camera")){
+    return "หน้าเว็บถูกบล็อกสิทธิ์กล้อง กรุณาเปิดลิงก์ Vercel โดยตรงใน Chrome หรือ Safari (Permissions Policy)";
+  }
+  if(/NotAllowedError|Permission denied/i.test(message)) return "ไม่ได้รับอนุญาตให้ใช้กล้อง กรุณาอนุญาตกล้องในเบราว์เซอร์";
+  if(/NotFoundError|Requested device not found/i.test(message)) return "ไม่พบกล้องที่สามารถใช้งานได้";
+  if(/NotReadableError/i.test(message)) return "ไม่สามารถเข้าถึงกล้องได้ กรุณาปิดแอปอื่นที่กำลังใช้กล้อง";
+  return message;
+}
+
+async function toggleCamera(){
+  if(scannerBusy) return;
+  if(!cameraRunning && !readyToScan()) return;
+  setBusy(true);
+  showNotice("");
+  try{
+    if(cameraRunning){
+      await clearScanner();
+      return;
+    }
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      throw new Error("เบราว์เซอร์ไม่รองรับกล้อง หรือไม่ได้เปิดผ่าน HTTPS");
+    }
+    const scanner = getScanner();
+    await clearScanner();
+    idleGuide.hidden = true;
+    await scanner.start(
+      { facingMode: { ideal: "environment" } },
+      {
+        fps: 10,
+        qrbox: (width,height)=>{
+          const size = Math.floor(Math.min(width,height,250)*0.8);
+          return { width:size, height:size };
+        }
+      },
+      onScanSuccess,
+      ()=>{}
+    );
+    cameraRunning = true;
+    cameraButton.innerText = "ปิดกล้อง";
+  }catch(error){
+    if(!cameraRunning){
+      try{ if(qrScanner) qrScanner.clear(); }catch(_){}
+      idleGuide.hidden = false;
+    }
+    showNotice("เปิด/ปิดกล้องไม่สำเร็จ: " + cameraError(error));
+  }finally{
+    setBusy(false);
+  }
+}
+
+function chooseFile(){
+  if(scannerBusy || !readyToScan()) return;
+  qrFile.value = "";
+  qrFile.click();
+}
+
+async function scanSelectedFile(event){
+  const file = event.target.files[0];
+  if(!file || scannerBusy || !readyToScan()) return;
+  if(!scanning){
+    showNotice("กรุณารอการบันทึกรายการก่อนหน้าให้เสร็จก่อน");
+    return;
+  }
+  setBusy(true);
+  showNotice("");
+  try{
+    const scanner = getScanner();
+    await clearScanner();
+    idleGuide.hidden = true;
+    const text = await scanner.scanFile(file,true);
+    onScanSuccess(text);
+  }catch(error){
+    if(!cameraRunning){
+      try{ if(qrScanner) qrScanner.clear(); }catch(_){}
+      idleGuide.hidden = false;
+    }
+    showNotice("สแกนไฟล์ไม่สำเร็จ: " + (error.message || String(error)));
+  }finally{
+    qrFile.value = "";
+    setBusy(false);
+  }
+}
+</script>
+</body>
+</html>

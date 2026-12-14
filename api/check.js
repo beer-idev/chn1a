@@ -1,9 +1,3 @@
-import { timingSafeEqual, createHash } from 'node:crypto';
-
-function equal(a, b) {
-  const hash = x => createHash('sha256').update(x).digest();
-  return timingSafeEqual(hash(a), hash(b));
-}
 function reply(status, message, ok = false) {
   return Response.json({ ok, message }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
@@ -11,12 +5,10 @@ function reply(status, message, ok = false) {
 export default {
   async fetch(request) {
     if (request.method !== 'POST') return reply(405, 'รองรับ POST เท่านั้น');
-    const { GAS_URL, API_SECRET, OPERATOR_PASSWORD } = process.env;
-    if (!GAS_URL || !API_SECRET || !OPERATOR_PASSWORD) {
-      return reply(503, 'ยังไม่ได้ตั้งค่า Environment Variables ของ Vercel ให้ครบ');
-    }
-    if (!equal(request.headers.get('authorization') || '', 'Bearer ' + OPERATOR_PASSWORD)) {
-      return reply(401, 'กรุณากรอกรหัสผ่านเจ้าหน้าที่');
+    const { GAS_URL, API_SECRET } = process.env;
+    if (!GAS_URL || !API_SECRET) {
+      const missing = [!GAS_URL && 'GAS_URL', !API_SECRET && 'API_SECRET'].filter(Boolean);
+      return reply(503, `Environment Variables ของ Vercel ขาด ${missing.join(', ')}`);
     }
     let url;
     try {

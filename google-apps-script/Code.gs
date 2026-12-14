@@ -5,11 +5,15 @@ function doGet() {
 function doPost(e) {
   const props = PropertiesService.getScriptProperties();
   const secret = props.getProperty('API_SECRET');
-  const sheetId = props.getProperty('SPREADSHEET_ID');
   try {
     const data = JSON.parse(e.postData.contents);
-    if (!secret || !sheetId || data.secret !== secret) {
+    if (!secret || data.secret !== secret) {
       return json_({ok:false,message:'ไม่ได้รับอนุญาต หรือยังไม่ได้ตั้งค่า API'});
+    }
+    const spreadsheet = (props.getProperty('SPREADSHEET_ID') || '').trim();
+    const sheetId = spreadsheet.match(/^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]+)(?:[/?#]|$)/)?.[1] || spreadsheet;
+    if (!/^[\w-]+$/.test(sheetId)) {
+      return json_({ok:false,message:'กรุณาตั้งค่า SPREADSHEET_ID เป็น ID หรือลิงก์ของ Google Sheets'});
     }
     if (typeof data.id !== 'string' || !data.id.trim() || data.id.length > 2048 ||
         !['เข้า','ออก'].includes(data.mode) || !['FSA','DCH','HUB'].includes(data.zone)) {

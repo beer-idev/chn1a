@@ -191,29 +191,14 @@ function setZone(e,z){
 }
 
 // สแกน
-let operatorPassword = "";
-
 async function saveScan(id, mode, zone){
-  async function send(){
-    const response = await fetch("/api/check", {
-      method: "POST",
-      headers: {"Content-Type":"application/json", "Authorization": "Bearer " + operatorPassword},
-      body: JSON.stringify({id, mode, zone}),
-      cache: "no-store"
-    });
-    const data = await response.json().catch(()=>null);
-    return {response, data};
-  }
-  let {response, data} = await send();
-  if(response.status === 401){
-    operatorPassword = "";
-    const password = prompt("กรุณากรอกรหัสผ่านเจ้าหน้าที่เพื่อบันทึกข้อมูล");
-    if(!password) { const error = new Error("ยกเลิกการบันทึกข้อมูล กรุณาเปิดกล้องใหม่หรือเลือกไฟล์อีกครั้ง"); error.auth = true; throw error; }
-    if(!/^[!-~]+$/.test(password)) { const error = new Error("รหัสผ่านต้องเป็นอักขระ ASCII ที่ไม่มีช่องว่าง"); error.auth = true; throw error; }
-    operatorPassword = password;
-    ({response, data} = await send());
-    if(response.status === 401) { operatorPassword = ""; const error = new Error("รหัสผ่านเจ้าหน้าที่ไม่ถูกต้อง"); error.auth = true; throw error; }
-  }
+  const response = await fetch("/api/check", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({id, mode, zone}),
+    cache: "no-store"
+  });
+  const data = await response.json().catch(()=>null);
   if(!response.ok || !data || !data.ok || typeof data.message !== "string"){
     throw new Error(data?.message || "เชื่อมต่อระบบบันทึกข้อมูลไม่สำเร็จ");
   }
@@ -249,10 +234,7 @@ function onScanSuccess(text){
       result.innerText = "";
     },1500);
 
-  }).catch(async error=>{
-    if(error.auth && cameraRunning){
-      try { await clearScanner(); } catch(_) {}
-    }
+  }).catch(error=>{
     const result = document.getElementById("result");
     result.innerText = "❌ บันทึกข้อมูลไม่สำเร็จ: " + (error.message || String(error));
     result.style.color = "red";
@@ -344,7 +326,7 @@ async function toggleCamera(){
     await clearScanner();
     idleGuide.hidden = true;
     await scanner.start(
-      { facingMode: { ideal: "environment" } },
+      { facingMode: "environment" },
       {
         fps: 10,
         qrbox: (width,height)=>{
